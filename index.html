@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PolitiSense — Political Sentiment Analyser</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+<style>
+  /* ── Reset & base ─────────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:          #0d0f14;
+    --surface:     #13161d;
+    --card:        #191c26;
+    --border:      #252836;
+    --border-lit:  #363a52;
+    --text:        #e2e4ef;
+    --muted:       #6b6f87;
+    --neutral:     #5b8cff;
+    --positive:    #3ecf72;
+    --negative:    #ff5566;
+    --accent:      #a78bfa;
+    --glow-n:      rgba(91,140,255,0.15);
+    --glow-p:      rgba(62,207,114,0.15);
+    --glow-neg:    rgba(255,85,102,0.15);
+    --font-serif:  'Playfair Display', serif;
+    --font-mono:   'DM Mono', monospace;
+    --font-sans:   'DM Sans', sans-serif;
+    --radius:      14px;
+    --radius-sm:   8px;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    min-height: 100vh;
+    padding: 0 16px;
+    overflow-x: hidden;
+  }
+
+  /* ── Noise overlay ────────────────────────────────────────────────── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.5;
+  }
+
+  /* ── Layout ───────────────────────────────────────────────────────── */
+  .wrapper {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 60px 0 100px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ── Header ───────────────────────────────────────────────────────── */
+  .header {
+    margin-bottom: 52px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .header-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .header-eyebrow::before {
+    content: '';
+    display: inline-block;
+    width: 24px; height: 1px;
+    background: var(--accent);
+  }
+
+  .header h1 {
+    font-family: var(--font-serif);
+    font-size: clamp(36px, 7vw, 58px);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .header h1 em {
+    font-style: italic;
+    color: var(--accent);
+  }
+
+  .header-sub {
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 460px;
+    margin-top: 4px;
+  }
+
+  /* ── Divider ──────────────────────────────────────────────────────── */
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 36px 0;
+  }
+
+  /* ── Input card ───────────────────────────────────────────────────── */
+  .input-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    transition: border-color 0.2s;
+  }
+  .input-card:focus-within {
+    border-color: var(--border-lit);
+  }
+
+  .input-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: block;
+  }
+
+  textarea {
+    width: 100%;
+    min-height: 130px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.65;
+    padding: 14px 16px;
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  textarea::placeholder { color: var(--muted); }
+  textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(167,139,250,0.12);
+  }
+
+  .char-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-align: right;
+    margin-top: 6px;
+  }
+
+  /* ── Sample pills ─────────────────────────────────────────────────── */
+  .sample-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin: 20px 0 10px;
+    display: block;
+  }
+
+  .samples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .sample-pill {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 99px;
+    color: var(--muted);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    padding: 5px 13px;
+    cursor: pointer;
+    transition: all 0.18s;
+    white-space: nowrap;
+  }
+  .sample-pill:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(167,139,250,0.06);
+  }
+  .sample-pill.s-positive { --sc: var(--positive); }
+  .sample-pill.s-negative { --sc: var(--negative); }
+  .sample-pill.s-neutral  { --sc: var(--neutral);  }
+  .sample-pill:hover { border-color: var(--sc, var(--accent)); color: var(--sc, var(--accent)); background: rgba(167,139,250,0.06); }
+
+  /* ── Analyse button ───────────────────────────────────────────────── */
+  .btn-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 22px;
+  }
+
+  .btn-analyse {
+    background: var(--accent);
+    border: none;
+    border-radius: var(--radius-sm);
+    color: #0d0f14;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    padding: 11px 26px;
+    cursor: pointer;
+    transition: opacity 0.18s, transform 0.12s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn-analyse:hover  { opacity: 0.88; transform: translateY(-1px); }
+  .btn-analyse:active { transform: translateY(0); }
+  .btn-analyse:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .btn-clear {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    padding: 10px 18px;
+    cursor: pointer;
+    transition: border-color 0.18s, color 0.18s;
+  }
+  .btn-clear:hover { border-color: var(--border-lit); color: var(--text); }
+
+  /* ── Spinner ──────────────────────────────────────────────────────── */
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid rgba(13,15,20,0.3);
+    border-top-color: #0d0f14;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading .spinner { display: block; }
+  .loading .btn-text { opacity: 0.6; }
+
+  /* ── Result section ───────────────────────────────────────────────── */
+  .result-section {
+    margin-top: 36px;
+    display: none;
+    animation: fadeUp 0.35s ease;
+  }
+  .result-section.visible { display: block; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── Verdict card ─────────────────────────────────────────────────── */
+  .verdict-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px 32px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 20px;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+
+  .verdict-card.neutral  { --c: var(--neutral);  --g: var(--glow-n);   border-color: rgba(91,140,255,0.3);  box-shadow: 0 0 32px var(--g); }
+  .verdict-card.positive { --c: var(--positive); --g: var(--glow-p);   border-color: rgba(62,207,114,0.3);  box-shadow: 0 0 32px var(--g); }
+  .verdict-card.negative { --c: var(--negative); --g: var(--glow-neg); border-color: rgba(255,85,102,0.3);  box-shadow: 0 0 32px var(--g); }
+
+  .verdict-icon {
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    background: var(--g);
+    border: 2px solid var(--c);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    flex-shrink: 0;
+  }
+
+  .verdict-text { flex: 1; }
+
+  .verdict-tag {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--c);
+    margin-bottom: 4px;
+  }
+
+  .verdict-label {
+    font-family: var(--font-serif);
+    font-size: 34px;
+    font-weight: 700;
+    color: var(--c);
+    line-height: 1;
+  }
+
+  .verdict-meta {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+
+  /* ── Probability bars ─────────────────────────────────────────────── */
+  .prob-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .prob-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 16px;
+  }
+  .prob-card.active { border-color: var(--c2); }
+
+  .prob-name {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .prob-pct {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+  .prob-card.active .prob-pct { color: var(--c2); }
+
+  .prob-bar-track {
+    height: 4px;
+    background: var(--border);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+
+  .prob-bar-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--muted);
+    transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    width: 0;
+  }
+  .prob-card.active .prob-bar-fill { background: var(--c2); }
+
+  /* ── Threshold badge ──────────────────────────────────────────────── */
+  .threshold-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .threshold-badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: rgba(167,139,250,0.12);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .threshold-applied {
+    background: rgba(62,207,114,0.12);
+    color: var(--positive);
+  }
+
+  /* ── History ──────────────────────────────────────────────────────── */
+  .history-section {
+    margin-top: 48px;
+  }
+
+  .section-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .clear-history-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    transition: color 0.18s;
+  }
+  .clear-history-btn:hover { color: var(--negative); }
+
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .history-item {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    transition: border-color 0.18s;
+    animation: fadeUp 0.25s ease;
+  }
+  .history-item:hover { border-color: var(--border-lit); }
+
+  .history-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .history-dot.neutral  { background: var(--neutral); }
+  .history-dot.positive { background: var(--positive); }
+  .history-dot.negative { background: var(--negative); }
+
+  .history-text {
+    flex: 1;
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .history-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    flex-shrink: 0;
+  }
+  .history-badge.neutral  { background: rgba(91,140,255,0.12); color: var(--neutral); }
+  .history-badge.positive { background: rgba(62,207,114,0.12); color: var(--positive); }
+  .history-badge.negative { background: rgba(255,85,102,0.12); color: var(--negative); }
+
+  /* ── Error toast ──────────────────────────────────────────────────── */
+  .error-toast {
+    background: rgba(255,85,102,0.1);
+    border: 1px solid rgba(255,85,102,0.3);
+    color: #ff8899;
+    border-radius: var(--radius-sm);
+    padding: 12px 16px;
+    font-size: 13px;
+    margin-top: 14px;
+    display: none;
+  }
+  .error-toast.visible { display: block; }
+
+  /* ── Connection status ────────────────────────────────────────────── */
+  .status-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 28px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .status-dot.connected    { background: var(--positive); box-shadow: 0 0 6px var(--positive); }
+  .status-dot.disconnected { background: var(--negative); }
+  .status-dot.checking     { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* ── Footer ───────────────────────────────────────────────────────── */
+  footer {
+    margin-top: 80px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .footer-tag {
+    font-family: var(--font-mono);
+    color: var(--accent);
+  }
+
+  @media (max-width: 560px) {
+    .prob-grid { grid-template-columns: 1fr; }
+    .verdict-card { flex-direction: column; align-items: flex-start; gap: 14px; }
+    .verdict-label { font-size: 28px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+
+  <!-- Header -->
+  <header class="header">
+    <span class="header-eyebrow">XGBoost · TF-IDF · VADER</span>
+    <h1>Politi<em>Sense</em></h1>
+    <p class="header-sub">Political sentiment analysis powered by an imbalance-hardened XGBoost classifier trained on Nepali political discourse.</p>
+  </header>
+
+  <!-- Connection status -->
+  <div class="status-row">
+    <div class="status-dot checking" id="statusDot"></div>
+    <span id="statusText">Connecting to model server…</span>
+  </div>
+
+  <!-- Input card -->
+  <div class="input-card">
+    <label class="input-label" for="textInput">Enter political text</label>
+    <textarea
+      id="textInput"
+      placeholder="e.g. Nepal's economy is growing and the government is doing a great job…"
+      maxlength="2000"
+      spellcheck="true"
+    ></textarea>
+    <div class="char-count"><span id="charCount">0</span> / 2000</div>
+
+    <span class="sample-label">Try a sample</span>
+    <div class="samples" id="samplePills"></div>
+
+    <div class="btn-row">
+      <button class="btn-analyse" id="analyseBtn" onclick="analyse()">
+        <span class="spinner" id="spinner"></span>
+        <span class="btn-text" id="btnText">Analyse Sentiment</span>
+      </button>
+      <button class="btn-clear" onclick="clearAll()">Clear</button>
+    </div>
+
+    <div class="error-toast" id="errorToast"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="result-section" id="resultSection">
+
+    <div class="verdict-card" id="verdictCard">
+      <div class="verdict-icon" id="verdictIcon">⬛</div>
+      <div class="verdict-text">
+        <div class="verdict-tag">Detected Sentiment</div>
+        <div class="verdict-label" id="verdictLabel">—</div>
+        <div class="verdict-meta" id="verdictMeta"></div>
+      </div>
+    </div>
+
+    <div class="prob-grid" id="probGrid">
+      <!-- filled by JS -->
+    </div>
+
+    <div class="threshold-row" id="thresholdRow">
+      <span class="threshold-badge" id="thresholdBadge">threshold=—</span>
+      <span id="thresholdDesc">Calibrated Positive threshold</span>
+    </div>
+
+  </div>
+
+  <!-- History -->
+  <div class="history-section" id="historySection" style="display:none">
+    <div class="section-title">
+      <span>Recent analyses</span>
+      <button class="clear-history-btn" onclick="clearHistory()">Clear history</button>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </div>
+
+  <!-- Footer -->
+  <footer>
+    <span>PolitiSense · Political Sentiment Analyser</span>
+    <span class="footer-tag">Model: XGBoost · 3-class · Macro F1 optimised</span>
+  </footer>
+
+</div>
+
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+const API_BASE = 'http://localhost:5000';   // ← change if backend runs elsewhere
+
+// ── Samples ─────────────────────────────────────────────────────────────────
+const SAMPLES = [
+  { text: "Nepal's economy is growing and the government is doing a great job!", cls: 's-positive' },
+  { text: "Corruption is destroying Nepal. The leaders must be held accountable!", cls: 's-negative' },
+  { text: "KP Oli returns to CPN-UML party leadership after coalition talks.", cls: 's-neutral' },
+  { text: "The Supreme Court ordered the detention of RSP president Rabi Lamichhane.", cls: 's-neutral' },
+  { text: "Nepal needs real change. These politicians only care about themselves!!!", cls: 's-negative' },
+  { text: "The newly elected officials showed great commitment to public service.", cls: 's-positive' },
+  { text: "Massive protest erupts in Kathmandu against government corruption.", cls: 's-negative' },
+  { text: "Election commission successfully completed the voting process.", cls: 's-neutral' },
+];
+
+const CLASS_CFG = {
+  Neutral:  { icon: '⚪', color: 'neutral',  colorVar: '#5b8cff' },
+  Positive: { icon: '🟢', color: 'positive', colorVar: '#3ecf72' },
+  Negative: { icon: '🔴', color: 'negative', colorVar: '#ff5566' },
+};
+
+let history = JSON.parse(localStorage.getItem('politisense_history') || '[]');
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+(async function init() {
+  renderSamples();
+  renderHistory();
+  checkHealth();
+
+  document.getElementById('textInput').addEventListener('input', function() {
+    document.getElementById('charCount').textContent = this.value.length;
+  });
+
+  // Allow Ctrl+Enter to submit
+  document.getElementById('textInput').addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyse();
+  });
+})();
+
+// ── Health check ─────────────────────────────────────────────────────────────
+async function checkHealth() {
+  const dot  = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  try {
+    const r = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(4000) });
+    const d = await r.json();
+    dot.className  = 'status-dot connected';
+    text.textContent = `Connected · ${d.model} · threshold=${d.positive_threshold}`;
+  } catch {
+    dot.className  = 'status-dot disconnected';
+    text.textContent = 'Model server offline — start backend with: python app.py';
+  }
+}
+
+// ── Render samples ────────────────────────────────────────────────────────────
+function renderSamples() {
+  const container = document.getElementById('samplePills');
+  SAMPLES.forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = `sample-pill ${s.cls}`;
+    btn.textContent = s.text.length > 55 ? s.text.slice(0, 52) + '…' : s.text;
+    btn.title = s.text;
+    btn.onclick = () => {
+      document.getElementById('textInput').value = s.text;
+      document.getElementById('charCount').textContent = s.text.length;
+    };
+    container.appendChild(btn);
+  });
+}
+
+// ── Analyse ───────────────────────────────────────────────────────────────────
+async function analyse() {
+  const ta   = document.getElementById('textInput');
+  const text = ta.value.trim();
+  if (!text) { showError('Please enter some text to analyse.'); return; }
+
+  setLoading(true);
+  hideError();
+
+  try {
+    const res = await fetch(`${API_BASE}/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    renderResult(data, text);
+    addHistory(text, data);
+
+  } catch (err) {
+    if (err.name === 'TimeoutError') showError('Request timed out. Is the backend running?');
+    else showError(err.message || 'Unknown error. Check that the backend server is running.');
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ── Render result ─────────────────────────────────────────────────────────────
+function renderResult(data, text) {
+  const cfg   = CLASS_CFG[data.label] || CLASS_CFG.Neutral;
+  const conf  = data.confidence;
+  const pct   = (v) => Math.round(v * 100);
+  const top   = pct(conf[data.label]);
+
+  // Verdict
+  const card = document.getElementById('verdictCard');
+  card.className = `verdict-card ${cfg.color}`;
+  document.getElementById('verdictIcon').textContent  = cfg.icon;
+  document.getElementById('verdictLabel').textContent = data.label;
+  document.getElementById('verdictMeta').textContent  =
+    `${top}% confidence · class index ${data.class}`;
+
+  // Prob bars
+  const grid = document.getElementById('probGrid');
+  grid.innerHTML = '';
+  ['Neutral', 'Positive', 'Negative'].forEach(cls => {
+    const active = cls === data.label;
+    const c2 = CLASS_CFG[cls].colorVar;
+    const v  = pct(conf[cls]);
+    const div = document.createElement('div');
+    div.className = `prob-card${active ? ' active' : ''}`;
+    div.style.setProperty('--c2', c2);
+    div.innerHTML = `
+      <div class="prob-name">${cls}</div>
+      <div class="prob-pct">${v}%</div>
+      <div class="prob-bar-track">
+        <div class="prob-bar-fill" data-target="${v}"></div>
+      </div>`;
+    grid.appendChild(div);
+  });
+
+  // Animate bars after render
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.prob-bar-fill').forEach(el => {
+      el.style.width = el.dataset.target + '%';
+    });
+  });
+
+  // Threshold info
+  const tbadge = document.getElementById('thresholdBadge');
+  tbadge.textContent = `threshold=${data.threshold}`;
+  tbadge.className   = `threshold-badge${data.threshold_applied ? ' threshold-applied' : ''}`;
+  document.getElementById('thresholdDesc').textContent = data.threshold_applied
+    ? '✓ Positive threshold override was applied'
+    : `Calibrated Positive threshold · P(Positive)=${pct(conf.Positive)}% < ${Math.round(data.threshold * 100)}%`;
+
+  document.getElementById('resultSection').classList.add('visible');
+}
+
+// ── History ───────────────────────────────────────────────────────────────────
+function addHistory(text, data) {
+  history.unshift({ text, label: data.label, ts: Date.now() });
+  if (history.length > 20) history.pop();
+  localStorage.setItem('politisense_history', JSON.stringify(history));
+  renderHistory();
+}
+
+function renderHistory() {
+  const section = document.getElementById('historySection');
+  const list    = document.getElementById('historyList');
+  if (!history.length) { section.style.display = 'none'; return; }
+  section.style.display = 'block';
+  list.innerHTML = '';
+  history.slice(0, 8).forEach(item => {
+    const cls = (item.label || 'neutral').toLowerCase();
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    div.onclick = () => {
+      document.getElementById('textInput').value = item.text;
+      document.getElementById('charCount').textContent = item.text.length;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    div.innerHTML = `
+      <div class="history-dot ${cls}"></div>
+      <div class="history-text">${escHtml(item.text)}</div>
+      <span class="history-badge ${cls}">${item.label}</span>`;
+    list.appendChild(div);
+  });
+}
+
+function clearHistory() {
+  history = [];
+  localStorage.removeItem('politisense_history');
+  renderHistory();
+}
+
+// ── UI helpers ────────────────────────────────────────────────────────────────
+function setLoading(on) {
+  const btn = document.getElementById('analyseBtn');
+  btn.disabled = on;
+  btn.classList.toggle('loading', on);
+  document.getElementById('spinner').style.display = on ? 'block' : 'none';
+}
+
+function showError(msg) {
+  const el = document.getElementById('errorToast');
+  el.textContent = '⚠ ' + msg;
+  el.classList.add('visible');
+}
+
+function hideError() {
+  document.getElementById('errorToast').classList.remove('visible');
+}
+
+function clearAll() {
+  document.getElementById('textInput').value = '';
+  document.getElementById('charCount').textContent = '0';
+  document.getElementById('resultSection').classList.remove('visible');
+  hideError();
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+
+</body>
+</html>
